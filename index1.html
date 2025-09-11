@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Task Scheduler</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.13/main.min.css' rel='stylesheet' />
+    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.13/index.global.min.js'></script>
+    <style>
+        .full-calendar-container {
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        @media (min-width: 1024px) {
+            .full-calendar-container {
+                flex-direction: row;
+            }
+        }
+        
+        .full-calendar-h {
+            flex-grow: 1;
+            height: 600px;
+        }
+        
+        .popup-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        
+        .popup-content {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(14, 26, 201, 0.86);
+            max-width: 90%;
+            max-height: 90%;
+            overflow-y: auto;
+            text-align: center;
+        }
+        
+        .popup-content h2 {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-bottom: 1rem;
+            color: #333;
+        }
+        
+        .suggestion-item {
+            margin-bottom: 0.75rem;
+            cursor: pointer;
+            padding: 0.5rem;
+            border-radius: 0.25rem;
+            transition: background-color 0.2s;
+        }
+        .suggestion-item:hover {
+            background-color: #f0f0f0;
+        }
+        .hidden { display: none; }
+
+        .fc-day-today {
+            background-color: #f0f8ff !important;
+        }
+    </style>
+</head>
+<body class="bg-cyan-100 font-sans p-4 md:p-8">
+    <div class="full-calendar-container max-w-7xl mx-auto">
+        <div class="bg-[#73C2FB] p-6 rounded-lg shadow-xl w-full lg:w-1/3">
+            <h1 class="text-3xl font-bold mb-6 text-gray-800 text-center">Schedule Your Day/Week</h1>
+            
+            <form id="form" class="space-y-4">
+                <div class="flex items-center space-x-4 mb-4">
+                    <label class="text-gray-700 font-medium">Schedule Date:</label>
+                    <input type="date" id="schedule-date" value="" class="mt-1 block px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                
+                <div class="flex items-center space-x-4 mb-4">
+                    <label class="text-gray-700 font-medium">Schedule Mode:</label>
+                    <div class="flex items-center space-x-2">
+                        <input type="radio" id="daily-mode" name="mode" value="daily" checked class="form-radio text-blue-600">
+                        <label for="daily-mode" class="text-gray-800">Daily</label>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <input type="radio" id="weekly-mode" name="mode" value="weekly" class="form-radio text-blue-600">
+                        <label for="weekly-mode" class="text-gray-800">Weekly</label>
+                    </div>
+                </div>
+
+                <div class="flex items-center space-x-4 mb-4">
+                    <label class="text-gray-700 font-medium">Person Type:</label>
+                    <div class="flex items-center space-x-2">
+                        <input type="radio" id="morning-person" name="person_type" value="morning" checked class="form-radio text-green-600">
+                        <label for="morning-person" class="text-gray-800">Morning Person</label>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <input type="radio" id="night-person" name="person_type" value="night" class="form-radio text-green-600">
+                        <label for="night-person" class="text-gray-800">Night Person</label>
+                    </div>
+                </div>
+
+                <div id="tasks-container" class="space-y-4">
+                    </div>
+
+                <div class="flex justify-end space-x-2 pt-4">
+                    <button type="button" id="add-task-btn" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-md shadow-sm hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500">
+                        Add Task
+                    </button>
+                    <button type="submit" id="schedule-btn" class="px-4 py-2 bg-blue-600 text-white font-semibold rounded-md shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                        Schedule
+                    </button>
+                </div>
+            </form>
+            <div id="message-box" class="mt-4 text-center text-sm font-medium text-red-500 hidden"></div>
+        </div>
+
+        <div class="bg-[#C6E6FB] p-6 rounded-lg shadow-xl w-full lg:w-2/3">
+            <div id='calendar' class="full-calendar-h"></div>
+            <button type="button" id="done-btn" class="mt-4 w-full px-4 py-2 bg-green-600 text-white font-semibold rounded-md shadow-sm hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500">
+                Done
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const form = document.getElementById('form');
+            const addTaskBtn = document.getElementById('add-task-btn');
+            const tasksContainer = document.getElementById('tasks-container');
+            const messageBox = document.getElementById('message-box');
+            const doneBtn = document.getElementById('done-btn');
+            const calendarEl = document.getElementById('calendar');
+
+            // Store events in memory by date
+            const dailyEvents = {};
+
+            // Initialize FullCalendar
+            const calendar = new FullCalendar.Calendar(calendarEl, {
+                initialView: 'timeGridWeek',
+                headerToolbar: {
+                    left: 'prev,next today',
+                    center: 'title',
+                    right: 'timeGridWeek,timeGridDay'
+                },
+                slotMinTime: "00:00:00",
+                slotMaxTime: "24:00:00",
+                allDaySlot: false,
+                nowIndicator: true,
+                dayCellClassNames: function(arg) {
+                    if (arg.date.toDateString() === new Date().toDateString()) {
+                        return ['fc-day-today'];
+                    }
+                },
+                eventClick: function(info) {
+                    if (confirm("Are you sure you want to delete the event '" + info.event.title + "'?")) {
+                        info.event.remove();
+                    }
+                }
+            });
+            calendar.render();
+
+            const morningPersonFixed = {
+                breakfast: { start: '07:00', end: '08:00' },
+                lunch: { start: '12:30', end: '13:30' },
+                dinner: { start: '20:00', end: '21:00' }
+            };
+
+            const nightPersonFixed = {
+                breakfast: { start: '09:00', end: '10:00' },
+                lunch: { start: '13:00', end: '14:00' },
+                dinner: { start: '20:00', end: '21:00' }
+            };
+
+            // MOCK SCHEDULE GENERATION (simulates a backend)
+            function createMockSchedule(tasks, scheduleDate, personType) {
+                const scheduled_tasks = [];
+                const fixedTimings = personType === 'morning' ? morningPersonFixed : nightPersonFixed;
+                
+                const fixedTasks = tasks.filter(task => ['lecture', 'custom'].includes(task.category));
+                const flexibleTasks = tasks.filter(task => !['lecture', 'custom'].includes(task.category));
+
+                // Add fixed meal events first
+                for (const meal in fixedTimings) {
+                    const startDateTime = new Date(`${scheduleDate}T${fixedTimings[meal].start}:00`);
+                    const endDateTime = new Date(`${scheduleDate}T${fixedTimings[meal].end}:00`);
+                    
+                    scheduled_tasks.push({
+                        title: meal.charAt(0).toUpperCase() + meal.slice(1),
+                        start: startDateTime.toISOString(),
+                        end: endDateTime.toISOString(),
+                        color: '#d97706'
+                    });
+                }
+
+                // Add fixed tasks (lectures/custom) and sort them by start time
+                const sortedFixedTasks = fixedTasks.sort((a, b) => {
+                    return new Date(`${scheduleDate}T${a.start_time}:00`) - new Date(`${scheduleDate}T${b.start_time}:00`);
+                });
+
+                sortedFixedTasks.forEach(task => {
+                    const startDateTime = new Date(`${scheduleDate}T${task.start_time}:00`);
+                    const endDateTime = new Date(`${scheduleDate}T${task.end_time}:00`);
+                    scheduled_tasks.push({
+                        title: task.title,
+                        start: startDateTime.toISOString(),
+                        end: endDateTime.toISOString(),
+                        color: task.category === 'lecture' ? '#800080' : '#FFD700'
+                    });
+                });
+
+                // Get all busy slots (meals and fixed tasks)
+                const busySlots = scheduled_tasks.map(event => ({
+                    start: new Date(event.start),
+                    end: new Date(event.end)
+                }));
+                
+                busySlots.sort((a, b) => a.start - b.start);
+
+                // Schedule flexible tasks around busy slots
+                let currentTimeSlot = new Date(`${scheduleDate}T${fixedTimings.breakfast.end}:00`);
+
+                flexibleTasks.forEach(task => {
+                    const duration = task.duration || 60;
+                    
+                    let isConflict = true;
+                    while (isConflict) {
+                        isConflict = false;
+                        for (const slot of busySlots) {
+                            const taskEnd = new Date(currentTimeSlot.getTime() + duration * 60000);
+                            
+                            if ((currentTimeSlot < slot.end && taskEnd > slot.start)) {
+                                currentTimeSlot = new Date(slot.end.getTime() + 1 * 60000);
+                                isConflict = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    const endTime = new Date(currentTimeSlot.getTime() + duration * 60000);
+                    
+                    scheduled_tasks.push({
+                        title: task.title,
+                        start: currentTimeSlot.toISOString(),
+                        end: endTime.toISOString(),
+                        color: '#3b82f6'
+                    });
+
+                    busySlots.push({ start: currentTimeSlot, end: endTime });
+                    busySlots.sort((a, b) => a.start - b.start);
+
+                    currentTimeSlot = new Date(endTime.getTime() + 30 * 60000);
+                });
+                return scheduled_tasks;
+            }
+
+            // MOCK SUGGESTIONS (simulates a backend)
+            function createMockSuggestions() {
+                return [
+                    { title: 'Take a 15-minute walk', duration: 15, category: 'physical', color: '#228b22' },
+                    { title: 'Listen to a podcast or music', duration: 30, category: 'rest', color: '#a9a9a9' },
+                    { title: 'Brainstorm creative ideas', duration: 45, category: 'creative', color: '#ffc0cb' }
+                ];
+            }
+
+            // Function to show the productivity suggestions in a pop-up
+            function showSuggestionsPopup(suggestions) {
+                const popup = document.createElement('div');
+                popup.className = 'popup-container';
+
+                const content = document.createElement('div');
+                content.className = 'popup-content';
+                
+                const title = document.createElement('h2');
+                title.textContent = 'Productivity Coach Suggestions';
+                content.appendChild(title);
+
+                if (suggestions.length === 0) {
+                    const noSuggestions = document.createElement('p');
+                    noSuggestions.textContent = 'No additional suggestions at this time.';
+                    content.appendChild(noSuggestions);
+                } else {
+                    suggestions.forEach(suggestion => {
+                        const item = document.createElement('div');
+                        item.className = 'suggestion-item';
+                        item.textContent = suggestion.title;
+                        item.dataset.title = suggestion.title;
+                        item.dataset.duration = suggestion.duration;
+                        item.dataset.category = suggestion.category;
+                        item.style.backgroundColor = suggestion.color;
+                        item.style.color = 'white';
+
+                        item.addEventListener('click', () => {
+                            const eventStart = new Date();
+                            eventStart.setMinutes(eventStart.getMinutes() + 10);
+                            const eventEnd = new Date(eventStart.getTime() + suggestion.duration * 60000);
+                            
+                            calendar.addEvent({
+                                title: suggestion.title,
+                                start: eventStart.toISOString(),
+                                end: eventEnd.toISOString(),
+                                color: suggestion.color
+                            });
+                            popup.remove();
+                            messageBox.textContent = `Suggestion added: ${suggestion.title}`;
+                            messageBox.style.color = 'green';
+                            messageBox.classList.remove('hidden');
+                        });
+                        
+                        content.appendChild(item);
+                    });
+                }
+
+                const closeBtn = document.createElement('button');
+                closeBtn.textContent = 'Close';
+                closeBtn.className = 'mt-4 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700';
+                closeBtn.onclick = () => popup.remove();
+                content.appendChild(closeBtn);
+                
+                popup.appendChild(content);
+                document.body.appendChild(popup);
+            }
+
+            // Utility function to create task input groups
+            function addTaskGroup() {
+                const newTaskGroup = document.createElement('div');
+                newTaskGroup.className = 'task-input-group bg-gray-50 p-4 rounded-md border border-gray-200 mt-4 relative';
+                newTaskGroup.innerHTML = `
+                    <button type="button" class="remove-task-btn absolute top-2 right-2 text-gray-400 hover:text-red-500">&times;</button>
+                    <div class="space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">Task Title</label>
+                        <input type="text" name="title" placeholder="e.g., Portfolio Project" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="mt-4 space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">Category</label>
+                        <select name="category" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                            <option value="focus">Focus</option>
+                            <option value="creative">Creative</option>
+                            <option value="physical">Physical</option>
+                            <option value="rest">Rest</option>
+                            <option value="lecture">Lecture</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="mt-4 space-y-2 duration-input">
+                        <label class="block text-sm font-medium text-gray-700">Duration (minutes)</label>
+                        <input type="number" name="duration" placeholder="e.g., 60" min="15" step="15" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="mt-4 space-y-2 time-input hidden">
+                        <label class="block text-sm font-medium text-gray-700">Start Time</label>
+                        <input type="time" name="start_time" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                        <label class="block text-sm font-medium text-gray-700">End Time</label>
+                        <input type="time" name="end_time" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                `;
+                tasksContainer.appendChild(newTaskGroup);
+
+                newTaskGroup.querySelector('.remove-task-btn').addEventListener('click', () => {
+                    newTaskGroup.remove();
+                });
+
+                // Event listener to show/hide time inputs based on category
+                const categorySelect = newTaskGroup.querySelector('select[name="category"]');
+                categorySelect.addEventListener('change', () => {
+                    const isFixedTime = ['lecture', 'custom'].includes(categorySelect.value);
+                    newTaskGroup.querySelector('.duration-input').classList.toggle('hidden', isFixedTime);
+                    newTaskGroup.querySelector('.time-input').classList.toggle('hidden', !isFixedTime);
+                });
+            }
+
+            addTaskGroup();
+            addTaskBtn.addEventListener('click', addTaskGroup);
+
+            // Form submission logic
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+                messageBox.classList.add('hidden');
+
+                const tasks = [];
+                const taskGroups = tasksContainer.querySelectorAll('.task-input-group');
+                taskGroups.forEach(group => {
+                    const title = group.querySelector('[name="title"]').value.trim();
+                    const category = group.querySelector('[name="category"]').value;
+                    const duration = group.querySelector('[name="duration"]').value;
+                    const startTime = group.querySelector('[name="start_time"]').value;
+                    const endTime = group.querySelector('[name="end_time"]').value;
+
+                    if (title && (duration || (startTime && endTime))) {
+                        tasks.push({
+                            title,
+                            category,
+                            duration: duration ? parseInt(duration) : null,
+                            start_time: startTime || null,
+                            end_time: endTime || null
+                        });
+                    }
+                });
+
+                if (tasks.length === 0) {
+                    messageBox.textContent = "Please enter at least one task with a duration or time.";
+                    messageBox.classList.remove('hidden');
+                    return;
+                }
+
+                const selectedDate = document.getElementById('schedule-date').value;
+                if (!selectedDate) {
+                    messageBox.textContent = "Please select a schedule date.";
+                    messageBox.classList.remove('hidden');
+                    return;
+                }
+                const personType = document.querySelector('input[name="person_type"]:checked').value;
+
+                // Check if a schedule already exists for the selected date
+                let scheduledEvents;
+                if (dailyEvents[selectedDate]) {
+                    scheduledEvents = dailyEvents[selectedDate];
+                } else {
+                    scheduledEvents = createMockSchedule(tasks, selectedDate, personType);
+                    dailyEvents[selectedDate] = scheduledEvents;
+                }
+                
+                calendar.removeAllEvents();
+                calendar.addEventSource(scheduledEvents);
+                calendar.gotoDate(selectedDate);
+
+                messageBox.textContent = `Schedule loaded successfully for ${selectedDate}!`;
+                messageBox.style.color = 'green';
+                messageBox.classList.remove('hidden');
+            });
+
+            // "Done" button functionality
+            doneBtn.addEventListener('click', function () {
+                messageBox.classList.add('hidden');
+                
+                if (calendar.getEvents().length === 0) {
+                    messageBox.textContent = "The calendar is empty. Nothing to analyze.";
+                    messageBox.style.color = 'red';
+                    messageBox.classList.remove('hidden');
+                    return;
+                }
+
+                const suggestions = createMockSuggestions();
+                showSuggestionsPopup(suggestions);
+            });
+        });
+    </script>
+</body>
+</html>
